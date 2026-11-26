@@ -808,3 +808,50 @@ ORDER BY
     t.transaction_id;
 --Topics:Velocity checks (Q.32-Q.35)
 --32. Users with more than 3 transactions in a single calendar day.
+SELECT
+    user_id,
+	date_trunc('day',purchase_time) transaction_date,
+	count(*) as daily_txn
+
+FROM transactions
+WHERE purchase_time IS NOT NULL
+GROUP BY user_id,
+         transaction_date
+HAVING count(*)>3
+
+ORDER BY daily_txn DESC,
+         user_id,
+         transaction_date;
+--Q.33:[Amazon scenario · Velocity Checks] Same card_last4 used across 4+ distinct user_id within 1 hour.
+WITH card_velocity AS 
+(
+SELECT  t1.transaction_id,
+        t1.user_id,
+        t1.card_last4,
+        t1.purchase_time,
+		(
+          SELECT count (distinct user_id)
+          FROM transactions AS t2
+		  WHERE t2.card_last4 = t1.card_last4 and
+		  AND t2.purchase_time >=t1.purchase_time - INTERVAL '1 hour'
+		  AND AND t2.purchase_time <= t1.purchase_time
+) AS distinct_users_1h
+FROM transactions AS t1
+WHERE t1.card_last4 IS NOT NULL 
+      AND t1.purchase_time IS NOT NULL 
+	  AND t1.user_id IS NOT NULL
+)
+
+SELECT
+    transaction_id,
+    user_id,
+    card_last4,
+    purchase_time,
+    distinct_users_1h
+
+FROM card_velocity
+WHERE user_id>4
+ORDER BY
+    distinct_users_1h DESC,
+    purchase_time,
+    transaction_id;
