@@ -855,3 +855,37 @@ ORDER BY
     distinct_users_1h DESC,
     purchase_time,
     transaction_id;
+--Q34: Devices Above the 95th Percentile of Average Daily Transactions
+WITH daily_device_transactions AS 
+(
+SELECT device_id,
+       purchase_time::date AS transaction_date,
+       COUNT(*) AS daily_transaction_count
+FROM transactions
+WHERE device_id IS NOT NULL AND purchase_time IS NOT NULL
+GROUP BY device_id,
+         purchase_time::date
+),
+device_average AS 
+(
+SELECT device_id,
+       AVG(daily_transaction_count) AS avg_daily_transactions
+FROM daily_device_transactions
+GROUP BY device_id
+),
+percentile_threshold AS 
+(
+SELECT PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY avg_daily_transactions) AS p95_threshold
+FROM device_average
+)
+SELECT
+    d.device_id,
+    ROUND(d.avg_daily_transactions, 2) AS avg_daily_transactions,
+    ROUND(p.p95_threshold::numeric, 2) AS p95_threshold,
+    'High Device Velocity' AS risk_flag
+FROM device_average AS d
+CROSS JOIN percentile_threshold AS p
+WHERE d.avg_daily_transactions > p.p95_threshold
+ORDER BY
+    d.avg_daily_transactions DESC,
+    d.device_id;
