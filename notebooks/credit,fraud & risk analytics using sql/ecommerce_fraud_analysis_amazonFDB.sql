@@ -889,3 +889,28 @@ WHERE d.avg_daily_transactions > p.p95_threshold
 ORDER BY
     d.avg_daily_transactions DESC,
     d.device_id;
+--35.[Topic: Velocity Checks] Per ip_address , count distinct users and transactions in
+--rolling 15-minute windows; flag >10 transactions/15min.
+SELECT
+    t1.ip_address,
+    t1.transaction_id,
+    t1.purchase_time,
+	count(distinct t1.user_id) distinct_users_15m,
+	count(*) as transaction_count_15m,
+    'High IP Transaction Velocity' as risk_flag
+
+FROM transactions AS t1 
+INNER JOIN transactions AS t2 ON t1.ip_address=t2.ip_address
+AND t2.purchase_time BETWEEN t1.purchase_time - INTERVAL '15 minutes' AND t1.purchase_time
+WHERE t1.ip_address IS NOT NULL
+      AND t1.purchase_time IS NOT NULL
+GROUP BY
+    t1.ip_address,
+    t1.transaction_id,
+    t1.purchase_time
+
+HAVING COUNT(t2.transaction_id) > 10
+
+ORDER BY  transaction_count_15m DESC,
+          t1.purchase_time,
+          t1.transaction_id;
