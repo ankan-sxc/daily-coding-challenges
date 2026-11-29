@@ -947,3 +947,31 @@ SELECT
     purchase_time
 FROM transaction_history 
 WHERE previous_purchase_time is not null;
+'''Q38. [Debug] This refund-ratio query double-counts refunds because of a fan-out join.
+SELECT m.merchant_id, SUM(r.refund_amount) / SUM(t.purchase_value) AS 
+refund_ratio
+FROM merchants m
+JOIN transactions t ON t.merchant_id = m.merchant_id
+JOIN payments p ON p.transaction_id = t.transaction_id
+JOIN refunds r ON r.transaction_id = t.transaction_id
+GROUP BY m.merchant_id;'''
+-- Q38: Debugging Refund Ratio Calculation
+-- Domain: Merchant Risk Analytics
+-- Topic: Fan-Out Joins and Pre-Aggregation
+WITH refund_summary AS 
+(
+SELECT transaction_id,
+       SUM(refund_amount) AS total_refund_amount
+FROM refunds
+GROUP BY transaction_id
+)
+SELECT m.merchant_id,
+       SUM(t.purchase_value) AS total_purchase_value,
+	   COALESCE(SUM(r.total_refund_amount), 0) AS total_refund_amount,
+	   ROUND(COALESCE(SUM(r.total_refund_amount), 0)::numeric/ NULLIF(SUM(t.purchase_value), 0),4) AS refund_ratio
+FROM merchants AS m
+INNER JOIN transactions AS t ON t.merchant_id = m.merchant_id
+LEFT JOIN refund_summary AS r ON t.transaction_id = r.transaction_id
+GROUP BY m.merchant_id
+ORDER BY refund_ratio DESC NULLS LAST,
+         m.merchant_id;
