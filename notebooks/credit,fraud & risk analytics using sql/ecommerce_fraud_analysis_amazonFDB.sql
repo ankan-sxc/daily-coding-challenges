@@ -914,3 +914,19 @@ HAVING COUNT(t2.transaction_id) > 10
 ORDER BY  transaction_count_15m DESC,
           t1.purchase_time,
           t1.transaction_id;
+--Date:29/11/2026
+--Topics: Debugging the SQL queries
+'''Q.36:[Debug] This fraud-rate-by-category query returns NULL for every row — find the bug.
+SELECT product_category, 
+       AVG(class) AS fraud_rate
+FROM transactions
+WHERE class = 'true'
+GROUP BY product_category;'''
+SELECT product_category,
+       count(*) as total_transactions,
+	   count(*) filter (WHERE class=1) as fradulent_transactions,
+	   ROUND((100.0*count(*) filter (WHERE class=1))/nullif(count(*),0),2) as fraud_rate
+FROM transactions
+WHERE class IN (0,1)
+GROUP BY product_category
+ORDER BY fraud_rate DESC;
