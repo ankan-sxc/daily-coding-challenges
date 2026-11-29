@@ -930,3 +930,20 @@ FROM transactions
 WHERE class IN (0,1)
 GROUP BY product_category
 ORDER BY fraud_rate DESC;
+'''Q37. [Debug] This fails with "window function not allowed in WHERE clause" — fix it.
+SELECT user_id, purchase_time
+FROM transactions
+WHERE LAG(purchase_time) OVER (PARTITION BY user_id ORDER BY purchase_time) 
+IS NOT NULL;'''
+WITH transaction_history AS (
+    SELECT
+        user_id,
+        purchase_time,
+		LAG(purchase_time) OVER (PARTITION BY user_id ORDER BY purchase_time) as previous_purchase_time
+FROM transactions
+)
+SELECT
+    user_id,
+    purchase_time
+FROM transaction_history 
+WHERE previous_purchase_time is not null;
