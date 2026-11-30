@@ -976,7 +976,7 @@ GROUP BY m.merchant_id
 ORDER BY refund_ratio DESC NULLS LAST,
          m.merchant_id;
 --Date:30/11/2026
-'''[Debug] This correlated subquery is correct but times out at 10M+ rows — rewrite it to scale.
+'''Q.39:[Debug] This correlated subquery is correct but times out at 10M+ rows — rewrite it to scale.
 SELECT t.transaction_id, t.user_id, t.purchase_value
 FROM transactions t
 WHERE t.purchase_value > (
@@ -1001,3 +1001,22 @@ FROM transactions AS t
 INNER JOIN user_average u
 ON t.user_id=u.user_id
 WHERE WHERE t.purchase_value > u.average_purchase_value;
+'''Q.40:[Debug] Grouping by AVG(purchase_value) OVERDATE(purchase_time) silently misbuckets timezone-shifted
+midnight transactions — fix it.
+SELECT DATE(purchase_time) AS day, COUNT(*) 
+FROM transactions 
+GROUP BY DATE(purchase_time);'''
+WITH localized_transactions AS 
+(
+SELECT  transaction_id,
+        purchase_time,
+		purchase_time AT TIME ZONE 'Asia/Kolkata' AS local_purchase_time
+FROM transactions
+WHERE purchase_time IS NOT NULL
+)
+SELECT local_purchase_time::date AS transaction_date,
+       COUNT(*) AS daily_transaction_count
+
+FROM localized_transactions
+GROUP BY local_purchase_time::date
+ORDER BY transaction_date;
