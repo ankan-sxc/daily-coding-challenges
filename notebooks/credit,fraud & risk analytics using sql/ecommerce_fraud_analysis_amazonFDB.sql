@@ -975,3 +975,29 @@ LEFT JOIN refund_summary AS r ON t.transaction_id = r.transaction_id
 GROUP BY m.merchant_id
 ORDER BY refund_ratio DESC NULLS LAST,
          m.merchant_id;
+--Date:30/11/2026
+'''[Debug] This correlated subquery is correct but times out at 10M+ rows — rewrite it to scale.
+SELECT t.transaction_id, t.user_id, t.purchase_value
+FROM transactions t
+WHERE t.purchase_value > (
+SELECT AVG(t2.purchase_value) FROM transactions t2 WHERE t2.user_id = 
+t.user_id
+);'''
+WITH user_average AS 
+(
+ SELECT
+        user_id,
+		avg(purchase_value) as average_purchase_value
+FROM transactions
+WHERE user_id IS NOT NULL
+GROUP BY user_id
+)
+SELECT
+    t.transaction_id,
+    t.user_id,
+    t.purchase_value
+
+FROM transactions AS t
+INNER JOIN user_average u
+ON t.user_id=u.user_id
+WHERE WHERE t.purchase_value > u.average_purchase_value;
