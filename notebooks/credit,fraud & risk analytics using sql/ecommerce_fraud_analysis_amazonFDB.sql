@@ -1020,3 +1020,135 @@ SELECT local_purchase_time::date AS transaction_date,
 FROM localized_transactions
 GROUP BY local_purchase_time::date
 ORDER BY transaction_date;
+--Date:01/12/2026
+--Q49. [Topic: Risk Scoring] Compute a merchant risk score from refund ratio, decline rate,
+--and fraud-flagged share — each z-scored and combined with weights you choose.
+-- Q49: Composite Merchant Risk Scoring
+-- Domain: Merchant Risk Analytics
+-- Topic: Z-Score Standardization and Weighted Risk Scoring
+WITH refund_summary AS 
+(
+SELECT transaction_id,
+       SUM(refund_amount) AS total_refund_amount
+FROM refunds
+GROUP BY transaction_id
+),
+payment_summary AS 
+(
+SELECT transaction_id,
+       COUNT(*) AS total_payment_attempts,
+       COUNT(*) FILTER(WHERE payment_status = 'declined') AS declined_attempts
+FROM payments
+GROUP BY transaction_id
+),
+merchant_metrics AS 
+(
+SELECT t.merchant_id,
+       COUNT(*) AS total_transactions,
+	   -- Value-based refund ratio
+       COALESCE(SUM(r.total_refund_amount), 0)::numeric
+        / NULLIF(SUM(t.purchase_value), 0) AS refund_ratio,
+	   -- Attempt-based payment decline rate
+        COALESCE(SUM(p.declined_attempts), 0)::numeric
+        / NULLIF(SUM(p.total_payment_attempts), 0)AS decline_rate,
+       -- Fraud-flagged share
+        COUNT(*) FILTER (WHERE t.class = 1)::numeric
+        / NULLIF(
+            COUNT(*) FILTER (WHERE t.class IN (0, 1)), 0) AS fraud_share
+FROM transactions AS t
+LEFT JOIN refund_summary AS r
+        ON t.transaction_id = r.transaction_id
+LEFT JOIN payment_summary AS p
+        ON t.transaction_id = p.transaction_id
+WHERE t.merchant_id IS NOT NULL
+GROUP BY t.merchant_id
+),
+
+eligible_merchants AS (
+    SELECT *
+    FROM merchant_metrics
+
+    WHERE refund_ratio IS NOT NULL
+      AND decline_rate IS NOT NULL
+      AND fraud_share IS NOT NULL
+),
+
+population_statistics AS (
+    SELECT
+        AVG(refund_ratio) AS mean_refund_ratio,
+        STDDEV_POP(refund_ratio) AS std_refund_ratio,
+
+        AVG(decline_rate) AS mean_decline_rate,
+        STDDEV_POP(decline_rate) AS std_decline_rate,
+
+        AVG(fraud_share) AS mean_fraud_share,
+        STDDEV_POP(fraud_share) AS std_fraud_share
+
+    FROM eligible_merchants
+),
+
+standardized_metrics AS (
+    SELECT
+        m.merchant_id,
+        m.total_transactions,
+        m.refund_ratio,
+        m.decline_rate,
+        m.fraud_share,
+
+        COALESCE(
+            (m.refund_ratio - s.mean_refund_ratio)
+            / NULLIF(s.std_refund_ratio, 0),
+            0
+        ) AS refund_zscore,
+
+        COALESCE(
+            (m.decline_rate - s.mean_decline_rate)
+            / NULLIF(s.std_decline_rate, 0),
+            0
+        ) AS decline_zscore,
+
+        COALESCE(
+            (m.fraud_share - s.mean_fraud_share)
+            / NULLIF(s.std_fraud_share, 0),
+            0
+        ) AS fraud_zscore
+
+    FROM eligible_merchants AS m
+
+    CROSS JOIN population_statistics AS s
+),
+
+merchant_scores AS (
+    SELECT
+        *,
+
+        0.30 * refund_zscore
+        + 0.25 * decline_zscore
+        + 0.45 * fraud_zscore AS risk_score
+
+    FROM standardized_metrics
+)
+
+SELECT
+    merchant_id,
+    total_transactions,
+
+    ROUND(refund_ratio * 100, 2) AS refund_ratio_pct,
+    ROUND(decline_rate * 100, 2) AS decline_rate_pct,
+    ROUND(fraud_share * 100, 2) AS fraud_share_pct,
+
+    ROUND(refund_zscore, 4) AS refund_zscore,
+    ROUND(decline_zscore, 4) AS decline_zscore,
+    ROUND(fraud_zscore, 4) AS fraud_zscore,
+
+    ROUND(risk_score, 4) AS merchant_risk_score,
+
+    DENSE_RANK() OVER (
+        ORDER BY risk_score DESC
+    ) AS risk_rank
+
+FROM merchant_scores
+
+ORDER BY
+    risk_rank,
+    merchant_id;
