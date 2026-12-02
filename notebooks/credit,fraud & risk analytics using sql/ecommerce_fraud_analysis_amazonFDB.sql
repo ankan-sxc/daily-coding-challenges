@@ -1064,91 +1064,77 @@ WHERE t.merchant_id IS NOT NULL
 GROUP BY t.merchant_id
 ),
 
-eligible_merchants AS (
-    SELECT *
-    FROM merchant_metrics
-
-    WHERE refund_ratio IS NOT NULL
+eligible_merchants AS 
+(
+SELECT *
+FROM merchant_metrics
+WHERE refund_ratio IS NOT NULL
       AND decline_rate IS NOT NULL
       AND fraud_share IS NOT NULL
 ),
 
-population_statistics AS (
-    SELECT
-        AVG(refund_ratio) AS mean_refund_ratio,
-        STDDEV_POP(refund_ratio) AS std_refund_ratio,
-
-        AVG(decline_rate) AS mean_decline_rate,
-        STDDEV_POP(decline_rate) AS std_decline_rate,
-
-        AVG(fraud_share) AS mean_fraud_share,
-        STDDEV_POP(fraud_share) AS std_fraud_share
-
-    FROM eligible_merchants
+population_statistics AS
+(
+SELECT AVG(refund_ratio) AS mean_refund_ratio,
+       STDDEV_POP(refund_ratio) AS std_refund_ratio,
+	   AVG(decline_rate) AS mean_decline_rate,
+       STDDEV_POP(decline_rate) AS std_decline_rate,
+       AVG(fraud_share) AS mean_fraud_share,
+       STDDEV_POP(fraud_share) AS std_fraud_share
+FROM eligible_merchants
 ),
-
-standardized_metrics AS (
-    SELECT
-        m.merchant_id,
-        m.total_transactions,
-        m.refund_ratio,
-        m.decline_rate,
-        m.fraud_share,
-
-        COALESCE(
-            (m.refund_ratio - s.mean_refund_ratio)
-            / NULLIF(s.std_refund_ratio, 0),
-            0
-        ) AS refund_zscore,
-
-        COALESCE(
-            (m.decline_rate - s.mean_decline_rate)
-            / NULLIF(s.std_decline_rate, 0),
-            0
-        ) AS decline_zscore,
-
-        COALESCE(
-            (m.fraud_share - s.mean_fraud_share)
-            / NULLIF(s.std_fraud_share, 0),
-            0
-        ) AS fraud_zscore
-
-    FROM eligible_merchants AS m
-
-    CROSS JOIN population_statistics AS s
+standardized_metrics AS 
+(
+SELECT m.merchant_id,
+       m.total_transactions,
+       m.refund_ratio,
+       m.decline_rate,
+       m.fraud_share,
+COALESCE((m.refund_ratio - s.mean_refund_ratio)/ NULLIF(s.std_refund_ratio, 0),0) AS refund_zscore,
+COALESCE((m.decline_rate - s.mean_decline_rate)/ NULLIF(s.std_decline_rate, 0),0) AS decline_zscore,
+COALESCE( (m.fraud_share - s.mean_fraud_share) / NULLIF(s.std_fraud_share, 0),0) AS fraud_zscore
+FROM eligible_merchants AS m
+CROSS JOIN population_statistics AS s
 ),
-
-merchant_scores AS (
-    SELECT
-        *,
-
-        0.30 * refund_zscore
-        + 0.25 * decline_zscore
-        + 0.45 * fraud_zscore AS risk_score
-
-    FROM standardized_metrics
+merchant_scores AS 
+(
+SELECT *,
+       0.30 * refund_zscore + 0.25 * decline_zscore + 0.45 * fraud_zscore AS risk_score
+FROM standardized_metrics
 )
 
-SELECT
-    merchant_id,
-    total_transactions,
+SELECT merchant_id,
+       total_transactions,
+	   ROUND(refund_ratio * 100, 2) AS refund_ratio_pct,
+       ROUND(decline_rate * 100, 2) AS decline_rate_pct,
+       ROUND(fraud_share * 100, 2) AS fraud_share_pct,
 
-    ROUND(refund_ratio * 100, 2) AS refund_ratio_pct,
-    ROUND(decline_rate * 100, 2) AS decline_rate_pct,
-    ROUND(fraud_share * 100, 2) AS fraud_share_pct,
-
-    ROUND(refund_zscore, 4) AS refund_zscore,
-    ROUND(decline_zscore, 4) AS decline_zscore,
-    ROUND(fraud_zscore, 4) AS fraud_zscore,
-
-    ROUND(risk_score, 4) AS merchant_risk_score,
-
-    DENSE_RANK() OVER (
-        ORDER BY risk_score DESC
-    ) AS risk_rank
-
+      ROUND(refund_zscore, 4) AS refund_zscore,
+      ROUND(decline_zscore, 4) AS decline_zscore,
+      ROUND(fraud_zscore, 4) AS fraud_zscore,
+      ROUND(risk_score, 4) AS merchant_risk_score,
+      DENSE_RANK() OVER (    ORDER BY risk_score DESC) AS risk_rank
 FROM merchant_scores
-
-ORDER BY
-    risk_rank,
-    merchant_id;
+ORDER BY risk_rank,
+         merchant_id;
+--Date:02/12/2026
+--Q55. Find device_id /ip_address pairs that appear on both a fraud and a non-fraud
+--transaction — ambiguous signals that should lower confidence in a single-feature rule.
+SELECT
+    device_id,
+    ip_address,
+	count(*) as total_transactions,
+	sum(case when class=1 then 1 else 0 end)as total_fraud_transactions,
+	sum(case when class=0 then 1 else 0 end) as total_legitimate_transactions,
+	ROUND((100.0*sum(case when class=1 then 1 else 0 end))/nullif(count(*),0),2) as fraud_rate_pct
+FROM transactions
+WHERE device_id IS NOT NULL
+     AND ip_address IS NOT NULL
+     AND class IN (0, 1)
+GROUP BY device_id,
+         ip_address
+HAVING sum(case when class=1 then 1 else 0 end)>=1
+       AND sum(case when class=0 then 1 else 0 end)>=1
+ORDER BY fraud_rate_pct DESC,
+         device_id,
+         ip_address;
