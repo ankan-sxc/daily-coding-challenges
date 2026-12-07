@@ -1138,3 +1138,33 @@ HAVING sum(case when class=1 then 1 else 0 end)>=1
 ORDER BY fraud_rate_pct DESC,
          device_id,
          ip_address;
+--Date:07/12/2026
+--Q61. [Topic: Risk Segmentation] Segment users into Low/Medium/High tiers by
+-- composite-score thresholds; report user count and average order value per tier.
+WITH user_risk_segments AS 
+(
+SELECT user_id,
+       composite_score,
+	   CASE
+           WHEN composite_score >=0 AND composite_score<30 THEN 'LOW'
+		   WHEN composite_Score >=30 AND composite_score <70 THEN 'MEDIUM'
+		   WHEN composite_Score >=70 AND Composite_Score <=100 THEN 'HIGH'
+		   ELSE 'Unknown'
+       END AS risk_tier
+FROM user_risk_scores
+WHERE user_id IS NOT NULL
+)
+SELECT
+    s.risk_tier,
+	COUNT(DISTINCT s.user_id),
+	ROUND(AVG(t.purchase_value)::numeric, 2) AS average_order_value
+FROM user_risk_segments AS s
+LEFT JOIN transaction t ON s.user_id=t.user_id
+WHERE s.risk_tier <> 'UNKNOWN'
+GROUP BY s.risk_tier
+ORDER BY 
+       CASE risk_tier
+		WHEN 'Low' THEN 1
+		WHEN 'Medium' THEN 2
+		WHEN 'High' THEN 3
+	   END;
