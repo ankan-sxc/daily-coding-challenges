@@ -1168,3 +1168,35 @@ ORDER BY
 		WHEN 'Medium' THEN 2
 		WHEN 'High' THEN 3
 	   END;
+--Date:08/12/2026
+'''Q78.[Debug] This risk-score query throws a divide-by-zero for merchants with 0
+transactions in the lookback window.
+SELECT merchant_id, SUM(refund_amount) / SUM(purchase_value) AS refund_ratio
+FROM merchant_window
+GROUP BY merchant_id;
+'''
+-- Q78: Debugging Division-by-Zero Errors
+-- Domain: Merchant Risk Analytics
+-- Topic: Defensive SQL and Missing-Risk Handling
+WITH merchant_summary AS
+(
+SELECT merchant_id,
+       SUM(refund_amount) AS total_refund_amount,
+       SUM(purchase_value) AS total_purchase_value
+FROM merchant_window
+GROUP BY merchant_id
+)
+SELECT merchant_id,
+       total_refund_amount,
+       total_purchase_value,
+       ROUND(total_refund_amount::numeric/ NULLIF(total_purchase_value, 0),4) AS refund_ratio,
+       CASE
+        WHEN total_purchase_value IS NULL
+          OR total_purchase_value <= 0
+          OR total_refund_amount IS NULL
+        THEN 'Unknown Risk'
+         ELSE 'Eligible for Scoring'
+       END AS risk_data_status
+FROM merchant_summary
+ORDER BY refund_ratio DESC NULLS LAST,
+         merchant_id;
