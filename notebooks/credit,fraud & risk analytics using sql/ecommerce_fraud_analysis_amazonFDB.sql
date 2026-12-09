@@ -1175,9 +1175,6 @@ SELECT merchant_id, SUM(refund_amount) / SUM(purchase_value) AS refund_ratio
 FROM merchant_window
 GROUP BY merchant_id;
 '''
--- Q78: Debugging Division-by-Zero Errors
--- Domain: Merchant Risk Analytics
--- Topic: Defensive SQL and Missing-Risk Handling
 WITH merchant_summary AS
 (
 SELECT merchant_id,
@@ -1200,3 +1197,40 @@ SELECT merchant_id,
 FROM merchant_summary
 ORDER BY refund_ratio DESC NULLS LAST,
          merchant_id;
+--Date:09/12/2026
+'''[Debug] This refund-ratio query flags a merchant at 150% refund rate because of
+duplicate refund rows from a retried webhook.
+SELECT merchant_id, SUM(refund_amount) / SUM(purchase_value) AS refund_ratio
+FROM transactions t
+JOIN refunds r ON r.transaction_id = t.transaction_id
+GROUP BY merchant_id;
+'''
+WITH deduplicated_refunds AS 
+(
+SELECT DISTINCT refund_id,
+       transaction_id,
+       refund_amount
+FROM refunds
+WHERE refund_id IS NOT NULL
+),
+refund_summary AS 
+(
+SELECT transaction_id,
+       SUM(refund_amount) AS total_refund_amount
+FROM deduplicated_refunds
+GROUP BY transaction_id
+)
+SELECT t.merchant_id,
+       COUNT(*) AS total_transactions,
+       SUM(t.purchase_value) AS total_purchase_value,
+       COALESCE( SUM(r.total_refund_amount), 0) AS total_refund_amount,
+       ROUND(COALESCE(SUM(r.total_refund_amount), 0)::numeric
+        / NULLIF(SUM(t.purchase_value), 0),4) AS refund_ratio,
+       ROUND(100.0 * COALESCE(SUM(r.total_refund_amount), 0)::numeric
+        / NULLIF(SUM(t.purchase_value), 0),2) AS refund_rate_pct
+FROM transactions AS t
+LEFT JOIN refund_summary AS r ON t.transaction_id = r.transaction_id
+WHERE t.merchant_id IS NOT NULL
+GROUP BY t.merchant_id
+ORDER BY refund_ratio DESC NULLS LAST,
+         t.merchant_id;
