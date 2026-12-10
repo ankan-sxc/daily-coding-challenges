@@ -1198,7 +1198,7 @@ FROM merchant_summary
 ORDER BY refund_ratio DESC NULLS LAST,
          merchant_id;
 --Date:09/12/2026
-'''[Debug] This refund-ratio query flags a merchant at 150% refund rate because of
+'''Q80.[Debug] This refund-ratio query flags a merchant at 150% refund rate because of
 duplicate refund rows from a retried webhook.
 SELECT merchant_id, SUM(refund_amount) / SUM(purchase_value) AS refund_ratio
 FROM transactions t
@@ -1234,3 +1234,30 @@ WHERE t.merchant_id IS NOT NULL
 GROUP BY t.merchant_id
 ORDER BY refund_ratio DESC NULLS LAST,
          t.merchant_id;
+--Date:10/12/2026
+'''79.[Debug] This velocity query returns wrong counts when purchase_time has
+duplicate timestamps.
+SELECT user_id, purchase_time,
+COUNT(*) OVER (PARTITION BY user_id ORDER BY purchase_time
+RANGE BETWEEN INTERVAL '1 hour' PRECEDING AND CURRENT ROW) 
+AS cnt_1h
+FROM transactions;
+'''
+SELECT t1.user_id,
+       t1.transaction_id,
+       t1.purchase_time,
+	   COUNT(t2.transaction_id) AS cnt_1h
+FROM transactions AS t1
+INNER JOIN transactions AS t2 ON t1.user_id = t2.user_id
+AND t2.purchase_time >= t1.purchase_time - INTERVAL '1 hour'
+AND (t2.purchase_time < t1.purchase_time OR (t2.purchase_time = t1.purchase_time
+            AND t2.transaction_id <= t1.transaction_id ))
+WHERE t1.purchase_time IS NOT NULL
+       AND t1.user_id IS NOT NULL
+
+GROUP BY t1.user_id,
+         t1.transaction_id,
+         t1.purchase_time
+ORDER BY t1.user_id,
+         t1.purchase_time,
+         t1.transaction_id;
